@@ -736,7 +736,7 @@ function renameSessionLocked(res, sessionId, { title }) {
   sendJson(res, 200, { ok: true });
 }
 
-// Update one preference at a time against the latest profile. The synchronous
+// Update one field at a time against the latest profile. The synchronous
 // read/rename below prevents concurrent edits from replacing each other's lists.
 async function handleProfileUpdate(req, res) {
   let body;
@@ -747,18 +747,51 @@ async function handleProfileUpdate(req, res) {
   }
   const { category, action, value } = body || {};
   const categories = ["goals", "equipmentAccess", "preferredMuscleGroups"];
-  const notification = category === "notifications" && action === "set" && typeof value === "boolean";
-  if (!notification && (!categories.includes(category) || !["add", "remove"].includes(action))) {
+  const fields = ["notifications", "height", "weight", "bmi", "experienceLevel", "units"];
+  const setting = fields.includes(category) && action === "set";
+  if (!setting && (!categories.includes(category) || !["add", "remove"].includes(action))) {
     return sendJson(res, 400, { error: "Invalid preference category or action" });
   }
-  if (!notification && (typeof value !== "string" || !value.trim() || value.trim().length > 120)) {
+  if (!setting && (typeof value !== "string" || !value.trim() || value.trim().length > 120)) {
     return sendJson(res, 400, { error: "Enter a preference between 1 and 120 characters" });
+  }
+  if (setting) {
+    if (category === "notifications" && typeof value !== "boolean") {
+      return sendJson(res, 400, { error: "Notifications must be on or off" });
+    }
+    if (["height", "weight", "bmi"].includes(category) && (typeof value !== "number" || !Number.isFinite(value) || value <= 0)) {
+      return sendJson(res, 400, { error: "Enter a number greater than zero" });
+    }
+    if (category === "experienceLevel" && !["Beginner", "Intermediate", "Advanced"].includes(value)) {
+      return sendJson(res, 400, { error: "Choose Beginner, Intermediate, or Advanced" });
+    }
+    if (category === "units" && !["metric", "imperial"].includes(value)) {
+      return sendJson(res, 400, { error: "Choose metric or imperial units" });
+    }
   }
   const user = readJsonFile("data/user.json");
   if (!user) return sendJson(res, 500, { error: "Profile is unavailable" });
   user.preferences ||= {};
-  if (notification) {
-    user.preferences.notifications = value;
+  if (setting) {
+    if (category === "height") {
+      user.height = { ...user.height, cm: value };
+    } else if (category === "weight") {
+      user.weight = { ...user.weight, kg: value };
+    } else if (category === "bmi") {
+      const height = user.height?.cm;
+      if (typeof height !== "number" || !Number.isFinite(height) || height <= 0) {
+        return sendJson(res, 400, { error: "Set your height before editing BMI" });
+      }
+      const kg = value * (height / 100) ** 2;
+      if (!Number.isFinite(kg) || kg <= 0) {
+        return sendJson(res, 400, { error: "Enter a valid BMI and height" });
+      }
+      user.weight = { ...user.weight, kg };
+    } else if (category === "experienceLevel") {
+      user.experienceLevel = value;
+    } else {
+      user.preferences[category] = value;
+    }
   } else {
     const target = category === "goals" ? user : user.preferences;
     const items = target[category] || [];

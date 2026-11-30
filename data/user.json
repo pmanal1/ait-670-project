@@ -9,7 +9,6 @@
   ],
   "preferences": {
     "units": "metric",
-    "workoutDaysPerWeek": 4,
     "equipmentAccess": ["Barbell", "Dumbbell", "Machine", "Bodyweight"],
     "preferredMuscleGroups": ["Chest", "Back", "Quads"],
     "notifications": true

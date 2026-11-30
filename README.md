@@ -56,6 +56,13 @@ reminders toggle save immediately to `data/user.json` through `PATCH /api/profil
 and survive reloads. Entries are trimmed, limited to 120 characters, and checked
 for duplicates within their category. This remains the app's single shared profile.
 
+Click Height, Weight, or BMI to edit a measurement, or either tag beneath your
+name to change experience level or units. Measurements display and accept cm/kg
+or inches/lb according to the selected units, and are stored as cm/kg. BMI is
+calculated from height and weight; saving a BMI updates weight using the saved
+height. All edits persist through the same profile endpoint. The Create Workout
+suggestion requests one workout based on the profile.
+
 Workout creation and modification both read the latest saved profile for each
 request and include it in the model's input. Creation explicitly instructs the
 model to respect goals, experience, equipment access, and preferred muscles.

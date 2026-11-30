@@ -99,6 +99,21 @@
     </form>
   </dialog>
 
+  <dialog id="profile-field-dialog" class="preference-dialog" aria-labelledby="profile-field-title">
+    <form id="profile-field-form">
+      <h2 id="profile-field-title">Edit profile</h2>
+      <label id="profile-field-label" for="profile-field-input">Value</label>
+      <input id="profile-field-input" type="number" min="0.01" step="any" required aria-describedby="profile-field-hint profile-field-error">
+      <select id="profile-field-select" required hidden disabled aria-describedby="profile-field-hint profile-field-error"></select>
+      <p id="profile-field-hint" class="profile-field-hint"></p>
+      <p id="profile-field-error" class="profile-error" role="alert"></p>
+      <div class="preference-actions">
+        <button type="button" id="profile-field-cancel">Cancel</button>
+        <button type="submit" id="profile-field-save">Save</button>
+      </div>
+    </form>
+  </dialog>
+
   <script src="script.js"></script>
 </body>
 </html>

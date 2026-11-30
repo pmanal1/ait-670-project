@@ -250,6 +250,7 @@ function renderProfile(user) {
 
   const heightCm = user.height?.cm;
   const weightKg = user.weight?.kg;
+  const metric = user.preferences?.units !== "imperial";
   const bmi =
     heightCm && weightKg
       ? (weightKg / Math.pow(heightCm / 100, 2)).toFixed(1)
@@ -272,14 +273,21 @@ function renderProfile(user) {
   const badges = document.createElement("div");
   badges.classList.add("profile-badges");
 
-  const experience = document.createElement("span");
+  const experience = document.createElement("button");
+  experience.type = "button";
   experience.classList.add("profile-badge");
   experience.textContent = user.experienceLevel;
+  experience.dataset.field = "experienceLevel";
+  experience.setAttribute("aria-label", `Edit experience level: ${user.experienceLevel}`);
+  experience.addEventListener("click", () => openProfileEditor("experienceLevel", user));
 
-  const units = document.createElement("span");
+  const units = document.createElement("button");
+  units.type = "button";
   units.classList.add("profile-badge");
-  units.textContent =
-    user.preferences?.units === "metric" ? "Metric (kg/cm)" : "Imperial (lb/ft)";
+  units.textContent = metric ? "Metric (kg/cm)" : "Imperial (lb/in)";
+  units.dataset.field = "units";
+  units.setAttribute("aria-label", `Edit units: ${units.textContent}`);
+  units.addEventListener("click", () => openProfileEditor("units", user));
 
   badges.append(experience, units);
   identity.append(name, badges);
@@ -290,26 +298,24 @@ function renderProfile(user) {
   stats.classList.add("profile-stats");
 
   const statData = [
-    { label: "Height", value: heightCm ? `${heightCm} cm` : "—" },
-    { label: "Weight", value: weightKg ? `${weightKg} kg` : "—" },
-    { label: "BMI", value: bmi ?? "—" },
-    {
-      label: "Workout Days",
-      value: user.preferences?.workoutDaysPerWeek
-        ? `${user.preferences.workoutDaysPerWeek} / week`
-        : "—",
-    },
+    { field: "height", label: "Height", value: heightCm ? `${formatMeasurement(metric ? heightCm : heightCm / 2.54)} ${metric ? "cm" : "in"}` : "—" },
+    { field: "weight", label: "Weight", value: weightKg ? `${formatMeasurement(metric ? weightKg : weightKg / 0.45359237)} ${metric ? "kg" : "lb"}` : "—" },
+    { field: "bmi", label: "BMI", value: bmi ?? "—" },
   ];
 
-  statData.forEach(({ label, value }) => {
-    const stat = document.createElement("div");
+  statData.forEach(({ field, label, value }) => {
+    const stat = document.createElement("button");
+    stat.type = "button";
     stat.classList.add("profile-stat");
+    stat.dataset.field = field;
+    stat.setAttribute("aria-label", `Edit ${label}: ${value}`);
+    stat.addEventListener("click", () => openProfileEditor(field, user));
 
-    const statLabel = document.createElement("div");
+    const statLabel = document.createElement("span");
     statLabel.classList.add("profile-stat-label");
     statLabel.textContent = label;
 
-    const statValue = document.createElement("div");
+    const statValue = document.createElement("span");
     statValue.classList.add("profile-stat-value");
     statValue.textContent = value;
 
@@ -374,6 +380,83 @@ function renderProfile(user) {
   profileRoot.appendChild(columns);
 }
 
+function formatMeasurement(value) {
+  return Number(value.toFixed(2));
+}
+
+const profileFieldDialog = document.getElementById("profile-field-dialog");
+const profileFieldForm = document.getElementById("profile-field-form");
+const profileFieldInput = document.getElementById("profile-field-input");
+const profileFieldSelect = document.getElementById("profile-field-select");
+const profileFieldError = document.getElementById("profile-field-error");
+const profileFieldCancel = document.getElementById("profile-field-cancel");
+const profileFieldSave = document.getElementById("profile-field-save");
+let editingProfileField = null;
+let profileFieldFactor = 1;
+
+function openProfileEditor(field, user) {
+  const metric = user.preferences?.units !== "imperial";
+  const labels = { height: `Height (${metric ? "cm" : "in"})`, weight: `Weight (${metric ? "kg" : "lb"})`, bmi: "BMI", experienceLevel: "Experience level", units: "Units" };
+  editingProfileField = field;
+  profileFieldFactor = field === "height" && !metric ? 2.54 : field === "weight" && !metric ? 0.45359237 : 1;
+  const choices = {
+    experienceLevel: [["Beginner", "Beginner"], ["Intermediate", "Intermediate"], ["Advanced", "Advanced"]],
+    units: [["metric", "Metric (kg/cm)"], ["imperial", "Imperial (lb/in)"]],
+  }[field];
+  profileFieldForm.reset();
+  profileFieldError.textContent = "";
+  document.getElementById("profile-field-title").textContent = `Edit ${labels[field]}`;
+  const label = document.getElementById("profile-field-label");
+  label.textContent = labels[field];
+  label.htmlFor = choices ? "profile-field-select" : "profile-field-input";
+  profileFieldInput.hidden = profileFieldInput.disabled = Boolean(choices);
+  profileFieldSelect.hidden = profileFieldSelect.disabled = !choices;
+  document.getElementById("profile-field-hint").textContent = field === "bmi"
+    ? "Saving BMI updates your weight to match your saved height. Set your height first."
+    : field === "height" || field === "weight" ? "BMI is recalculated when this measurement changes." : "";
+  if (choices) {
+    profileFieldSelect.innerHTML = "";
+    choices.forEach(([value, text]) => {
+      const option = document.createElement("option");
+      option.value = value;
+      option.textContent = text;
+      profileFieldSelect.appendChild(option);
+    });
+    profileFieldSelect.value = field === "units" ? (metric ? "metric" : "imperial") : user.experienceLevel;
+  } else {
+    const value = field === "height" ? user.height?.cm : field === "weight" ? user.weight?.kg
+      : user.height?.cm && user.weight?.kg ? user.weight.kg / (user.height.cm / 100) ** 2 : null;
+    profileFieldInput.value = value ? formatMeasurement(value / profileFieldFactor) : "";
+  }
+  profileFieldDialog.showModal();
+  (choices ? profileFieldSelect : profileFieldInput).focus();
+}
+
+profileFieldCancel.addEventListener("click", () => profileFieldDialog.close());
+profileFieldDialog.addEventListener("cancel", event => {
+  if (profileSaving) event.preventDefault();
+});
+profileFieldDialog.addEventListener("close", () => {
+  profileRoot.querySelector(`[data-field="${editingProfileField}"]`)?.focus();
+});
+profileFieldForm.addEventListener("submit", async event => {
+  event.preventDefault();
+  if (profileSaving) return;
+  profileFieldError.textContent = "";
+  profileFieldSave.disabled = profileFieldCancel.disabled = true;
+  const control = profileFieldSelect.disabled ? profileFieldInput : profileFieldSelect;
+  const value = control === profileFieldInput ? Number(control.value) * profileFieldFactor : control.value;
+  try {
+    await saveProfilePreference(editingProfileField, "set", value);
+    profileFieldDialog.close();
+  } catch (err) {
+    profileFieldError.textContent = err.message;
+    control.focus();
+  } finally {
+    profileFieldSave.disabled = profileFieldCancel.disabled = false;
+  }
+});
+
 const profileStatus = document.getElementById("profile-status");
 const preferenceDialog = document.getElementById("preference-dialog");
 const preferenceForm = document.getElementById("preference-form");
@@ -402,7 +485,7 @@ async function saveProfilePreference(category, action, value) {
     const data = await response.json();
     if (!response.ok) throw new Error(data.error || "Could not save preferences. Try again.");
     renderProfile(data.user);
-    showProfileStatus("Preferences saved.");
+    showProfileStatus("Profile saved.");
   } catch (err) {
     showProfileStatus(err.message, true);
     throw err;
@@ -789,7 +872,7 @@ async function appendSessionMessage(sessionId, message) {
 const SUGGESTIONS = [
   {
     title: "Create Workout",
-    prompt: "Create a 4-day push/pull/legs workout plan for me",
+    prompt: "Create a single workout for me based on my profile",
     icon: '<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M4 5a1 1 0 0 1 1 -1h4a1 1 0 0 1 1 1v4a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1l0 -4" /><path d="M14 5a1 1 0 0 1 1 -1h4a1 1 0 0 1 1 1v4a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1l0 -4" /><path d="M4 15a1 1 0 0 1 1 -1h4a1 1 0 0 1 1 1v4a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1l0 -4" /><path d="M14 17h6m-3 -3v6" /></svg>',
   },
   {
