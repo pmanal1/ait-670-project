@@ -46,6 +46,8 @@ test("static serving exposes only the UI's public files", async (t) => {
     await fs.writeFile(file, content);
   }
   await fs.copyFile(path.join(__dirname, "..", "server.js"), path.join(directory, "server.js"));
+  // The server needs the installed Anthropic SDK; share the checkout's packages.
+  await fs.symlink(path.join(__dirname, "..", "node_modules"), path.join(directory, "node_modules"), "dir");
   // Use the app's real listen arguments to verify its network binding too.
   await fs.writeFile(path.join(directory, "bootstrap.js"), `
     const http = require("node:http");

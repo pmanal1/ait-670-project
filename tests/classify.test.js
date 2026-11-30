@@ -28,8 +28,8 @@ function answer(choice = "create_workout", relevance = 0.99) {
 }
 
 // Run the real HTTP handler in a disposable checkout. Every external fetch is
-// intercepted and Codex execution is blocked in the child, so these tests
-// cannot read real keys or spend credits/subscription allowance.
+// intercepted in the child, so these tests cannot read real keys or spend
+// credits. Classification never constructs the Anthropic client.
 async function fixture(t, replies, {
   dotenv = "TYPESAFE_API_KEY=typesafe-test-key\nOPENCODE_API_KEY=obsolete-key\n",
   environment = {},
@@ -45,6 +45,8 @@ async function fixture(t, replies, {
     await fs.rm(directory, { recursive: true, force: true });
   });
   await fs.copyFile(path.join(__dirname, "..", "server.js"), path.join(directory, "server.js"));
+  // The server needs the installed Anthropic SDK; share the checkout's packages.
+  await fs.symlink(path.join(__dirname, "..", "node_modules"), path.join(directory, "node_modules"), "dir");
   await fs.writeFile(path.join(directory, ".env"), dotenv);
   await fs.writeFile(path.join(directory, "replies.json"), JSON.stringify(replies));
   await fs.writeFile(path.join(directory, "calls.json"), "[]");
@@ -52,9 +54,6 @@ async function fixture(t, replies, {
     const fs = require("node:fs");
     const path = require("node:path");
     const http = require("node:http");
-    require("node:child_process").execFile = () => {
-      throw new Error("Classification tests must never invoke Codex");
-    };
     const replies = require("./replies.json");
     const calls = [];
     global.fetch = async (url, options) => {

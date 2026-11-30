@@ -84,8 +84,10 @@ async function fixture(t, { realApp = false } = {}) {
   });
   if (realApp) {
     await fs.copyFile(path.join(__dirname, "..", "server.js"), path.join(directory, "server.js"));
+    // The server needs the installed Anthropic SDK; share the checkout's packages.
+    await fs.symlink(path.join(__dirname, "..", "node_modules"), path.join(directory, "node_modules"), "dir");
     await fs.mkdir(path.join(directory, "data"));
-    await fs.writeFile(path.join(directory, ".env"), "TYPESAFE_API_KEY=DUMMY\n");
+    await fs.writeFile(path.join(directory, ".env"), "TYPESAFE_API_KEY=DUMMY\nANTHROPIC_API_KEY=DUMMY\n");
     await fs.writeFile(path.join(directory, "data", "user.json"), "{}");
     await fs.writeFile(path.join(directory, "data", "workout.json"), '{"exercises":[]}');
     await fs.writeFile(path.join(directory, "data", "exercises.json"), '[{"id":"squat","name":"Squat"}]');
@@ -94,17 +96,11 @@ async function fixture(t, { realApp = false } = {}) {
       const fs = require("node:fs");
       const path = require("node:path");
       const http = require("node:http");
-      // Block all external provider traffic and record attempted paid work.
+      // Block all external provider traffic (TypeSafe and the Anthropic SDK
+      // both use fetch) and record attempted paid work.
       global.fetch = async () => {
         fs.appendFileSync(path.join(__dirname, "provider-calls"), "call\\n");
         return new Response('{"error":{"message":"mock provider unavailable"}}', { status: 503 });
-      };
-      // Generation now uses Codex CLI. Mock it as well so these security
-      // tests can never launch a real CLI or spend subscription allowance.
-      require("node:child_process").execFile = (_file, _args, _options, callback) => {
-        fs.appendFileSync(path.join(__dirname, "provider-calls"), "call\\n");
-        process.nextTick(() => callback(new Error("mock provider unavailable")));
-        return { stdin: { on() {}, end() {} } };
       };
       const listen = http.Server.prototype.listen;
       http.Server.prototype.listen = function (...args) {

@@ -15,6 +15,9 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+          cache: npm
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
       - name: Install test proxy
         run: sudo apt-get update && sudo apt-get install -y nginx openssl
       - name: Test static isolation and private proxy access
