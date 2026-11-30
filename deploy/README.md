@@ -35,22 +35,16 @@ sudo nginx -t
 sudo systemctl reload nginx
 ```
 
-Before restarting, install the current Codex CLI on the homelab and run
-`codex login` as the same user that runs `ait670.service`. Choose ChatGPT sign-in
-with your subscription; for a headless host use `codex login --device-auth`.
-Verify `codex login status` as that user. Authentication on your development
-computer does not authenticate the homelab. Keep the credential directory outside
-the checkout, owned by the service user, and never copy it into Git.
+Before restarting, add `ANTHROPIC_API_KEY` to the app's `.env` (or the service
+environment) next to `TYPESAFE_API_KEY`. Generation bills that Anthropic API key;
+set a spending limit for it in the Claude Console. The Codex CLI login,
+`CODEX_BIN` and `CODEX_HOME` are no longer used and can be removed from the host.
 
-Set `CODEX_BIN` in the app's `.env` to the absolute CLI path if the systemd service
-does not have it on `PATH`. Optionally set `CODEX_HOME` to a private authentication
-directory. Keep `TYPESAFE_API_KEY` for Jev classification; generation no longer
-uses `OPENCODE_GO_API_KEY`. Generation consumes the signed-in user's Codex allowance
-and returns an error if that login, model access or allowance is unavailable.
-
-Deploy this revision of `server.js` and restart the existing app service:
+Deploy this revision, install its dependencies, and restart the existing app
+service:
 
 ```sh
+npm ci --omit=dev --no-audit --no-fund
 systemctl --user restart ait670.service
 ss -ltn | grep ':5173'
 ```
@@ -75,8 +69,9 @@ it through another proxy, tunnel, container mapping, or port forward.
   endpoint. The app uses the same parsed path for limiting and dispatch, so
   backslash variants, dot segments, query strings, and changes of client IP
   cannot bypass the budget. This is a request limit, not a spending cap.
-- Codex generation is additionally capped at two simultaneous CLI processes and
-  90 seconds per request, below Nginx's 120-second proxy timeout.
+- Claude generation is additionally capped at two simultaneous requests and one
+  90-second attempt per request (no automatic retries), below Nginx's
+  120-second proxy timeout.
 - Browser writes from a different origin are rejected with `403`, because
   browsers may automatically reuse cached Basic credentials. Origin-less
   API clients still need the password.

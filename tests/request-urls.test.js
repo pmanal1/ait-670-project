@@ -23,6 +23,8 @@ test("request URL parsing cannot crash the server", { timeout: 15000 }, async (t
   await fs.writeFile(path.join(directory, "index.html"), page);
   await fs.writeFile(path.join(directory, ".env"), "TYPESAFE_API_KEY=TEST_ONLY\n");
   await fs.copyFile(path.join(__dirname, "..", "server.js"), path.join(directory, "server.js"));
+  // The server needs the installed Anthropic SDK; share the checkout's packages.
+  await fs.symlink(path.join(__dirname, "..", "node_modules"), path.join(directory, "node_modules"), "dir");
   // Exercise the real HTTP listener in isolation, without using the app's data or keys.
   await fs.writeFile(path.join(directory, "bootstrap.js"), `
     const http = require("node:http");

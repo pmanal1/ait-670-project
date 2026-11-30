@@ -1,3 +1,4 @@
 .env
 *.htpasswd
 sessions/
+node_modules/

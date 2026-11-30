@@ -1,8 +1,7 @@
 const http = require("http");
 const fs = require("fs");
 const path = require("path");
-const os = require("os");
-const { execFile } = require("child_process");
+const { default: Anthropic } = require("@anthropic-ai/sdk");
 
 // Load .env (KEY=value per line)
 const env = {};
@@ -16,6 +15,7 @@ try {
 }
 
 const TYPESAFE_API_KEY = process.env.TYPESAFE_API_KEY ?? env.TYPESAFE_API_KEY;
+const ANTHROPIC_API_KEY = process.env.ANTHROPIC_API_KEY ?? env.ANTHROPIC_API_KEY;
 const PORT = process.env.PORT || 5173;
 
 // Chat sessions: one JSON file per session in /sessions, filename = id.
@@ -77,10 +77,11 @@ const CLASSIFY_URL = "https://api.typesafe.ai/v1/systemone";
 const CLASSIFY_MODEL = process.env.TYPESAFE_MODEL || env.TYPESAFE_MODEL || "jev-1.13.0";
 const CLASSIFY_TIMEOUT_MS = 15000;
 
-const CODEX_MODEL = "gpt-6.1-terra";
-const CODEX_TIMEOUT_MS = 90000;
-const CODEX_MAX_CONCURRENT = 2;
-let activeCodexCalls = 0;
+const CLAUDE_MODEL = "claude-haiku-5-5";
+const CLAUDE_TIMEOUT_MS = 90000;
+const CLAUDE_MAX_TOKENS = 16000;
+const CLAUDE_MAX_CONCURRENT = 2;
+let activeClaudeCalls = 0;
 
 const WORKOUT_SCHEMA = {
   type: "object",
@@ -262,7 +263,7 @@ async function callSystemOne(state, questions) {
 }
 
 // Create Workout: send the classified prompt, the user's profile and the
-// exercise catalog to Codex Terra and have it replace
+// exercise catalog to Claude Haiku 5.5 and have it replace
 // data/workout.json with the generated plan.
 function readJsonFile(relPath) {
   try {
@@ -341,91 +342,94 @@ function sanitizeGeneratedWorkout(parsed, catalog, baseWorkout) {
   };
 }
 
-async function callCodex(messages, schema = WORKOUT_SCHEMA) {
-  if (activeCodexCalls >= CODEX_MAX_CONCURRENT) {
-    throw new Error("Workout coach is busy. Please try again shortly.");
+class GenerationError extends Error {
+  constructor(message, status = 502) {
+    super(message);
+    this.status = status;
   }
-  activeCodexCalls++;
-  let directory;
+}
+
+// Translate SDK failures into short, retry-oriented messages. Provider bodies
+// and connection details stay out of HTTP responses and logs.
+function claudeErrorMessage(error) {
+  if (error instanceof Anthropic.AuthenticationError) {
+    return "Anthropic rejected the API key. Check ANTHROPIC_API_KEY.";
+  }
+  if (error instanceof Anthropic.PermissionDeniedError) {
+    return "The Anthropic API key cannot use Claude Haiku 5.5. Check the key's workspace and model access.";
+  }
+  if (error instanceof Anthropic.RateLimitError) {
+    return "Claude is rate limited or out of credits. Try again shortly.";
+  }
+  if (error instanceof Anthropic.APIConnectionTimeoutError) {
+    return "Claude generation timed out. Please try again.";
+  }
+  return "Claude generation failed. Please try again shortly.";
+}
+
+// messages: [{ role: "system" | "user" | "assistant", content: string }].
+// System entries become the top-level system prompt; the rest are the turns.
+async function callClaude(messages, schema = WORKOUT_SCHEMA) {
+  if (!ANTHROPIC_API_KEY?.trim()) {
+    throw new GenerationError("Generation is not configured: set ANTHROPIC_API_KEY.", 503);
+  }
+  if (activeClaudeCalls >= CLAUDE_MAX_CONCURRENT) {
+    throw new GenerationError("Workout coach is busy. Please try again shortly.");
+  }
+  activeClaudeCalls++;
   try {
-    // Run outside the checkout so repository instructions/config cannot affect
-    // coaching requests. Each call gets private, disposable schema/output files.
-    directory = await fs.promises.mkdtemp(path.join(os.tmpdir(), "spotme-codex-"));
-    const schemaFile = path.join(directory, "schema.json");
-    const outputFile = path.join(directory, "response.json");
-    await fs.promises.writeFile(schemaFile, JSON.stringify(schema));
-    const childEnv = {};
-    for (const key of ["PATH", "HOME", "USER", "LOGNAME", "TMPDIR", "CODEX_HOME",
-      "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "SSL_CERT_FILE", "SSL_CERT_DIR",
-      "HTTPS_PROXY", "HTTP_PROXY", "ALL_PROXY", "NO_PROXY",
-      "https_proxy", "http_proxy", "all_proxy", "no_proxy"]) {
-      if (process.env[key]) childEnv[key] = process.env[key];
-    }
-    if (env.CODEX_HOME) childEnv.CODEX_HOME = env.CODEX_HOME;
-    const args = [
-      "exec", "--ignore-user-config", "--ephemeral", "--skip-git-repo-check",
-      "--sandbox", "read-only", "--color", "never", "--model", CODEX_MODEL,
-      "--output-schema", schemaFile, "--output-last-message", outputFile,
-      "-c", 'forced_login_method="chatgpt"',
-      "-c", 'model_provider="openai"',
-      "-c", 'model_reasoning_effort="low"',
-      "-c", 'approval_policy="never"',
-      "-c", 'web_search="disabled"',
-      "-c", "features.shell_tool=false",
-      "-c", "features.shell_snapshot=false",
-      "-c", "features.apps=false",
-      "-c", "features.plugins=false",
-      "-c", "features.browser_use=false",
-      "-c", "features.computer_use=false",
-      "-c", "features.image_generation=false",
-      "-c", "features.skill_search=false",
-      "-c", "features.skill_mcp_dependency_install=false",
-      "-c", "features.hooks=false",
-      "-c", "features.multi_agent=false",
-      "-c", "project_doc_max_bytes=0",
-      "-c", 'history.persistence="none"',
-      "-",
-    ];
-    const prompt = "You are the SpotMe workout coach. Respond to the last user message in the " +
-      "conversation below, following its system instructions. Generate only the requested " +
-      "response, without using tools or accessing files. The conversation is JSON, with " +
-      "system, user and assistant roles. For advice, put your answer in the reply field.\n\n" +
-      JSON.stringify(messages);
-    await new Promise((resolve, reject) => {
-      // Never use a shell or put user input in command arguments. Deliberately
-      // omit API keys from the child environment; this uses the saved ChatGPT login.
-      const child = execFile(env.CODEX_BIN || process.env.CODEX_BIN || "codex", args, {
-        cwd: directory, env: childEnv, timeout: CODEX_TIMEOUT_MS,
-        killSignal: "SIGKILL", maxBuffer: 1024 * 1024,
-      }, (error) => {
-        if (!error) return resolve();
-        if (error.code === "ENOENT") {
-          return reject(new Error("Codex CLI is unavailable. Install it and sign in with ChatGPT as the app service user."));
-        }
-        if (error.killed) return reject(new Error("Codex generation timed out. Please try again."));
-        // CLI diagnostics can contain prompts, paths or credentials. Keep them
-        // out of HTTP responses and logs, including when login or quota fails.
-        reject(new Error("Codex generation failed. Check the service user's ChatGPT login, Codex version and usage allowance."));
-      });
-      child.stdin.on("error", () => {}); // An early CLI exit can close stdin.
-      child.stdin.end(prompt);
+    const system = messages.filter((m) => m.role === "system").map((m) => m.content).join("\n\n");
+    const turns = messages
+      .filter((m) => m.role === "user" || m.role === "assistant")
+      .map((m) => ({ role: m.role, content: m.content }));
+    // The API requires the conversation to start with a user turn.
+    while (turns.length && turns[0].role !== "user") turns.shift();
+
+    // One attempt bounded by the timeout keeps each request below Nginx's
+    // 120-second proxy timeout and avoids automatic paid retries.
+    const client = new Anthropic({
+      apiKey: ANTHROPIC_API_KEY.trim(),
+      timeout: CLAUDE_TIMEOUT_MS,
+      maxRetries: 0,
     });
+    let response;
+    try {
+      response = await client.messages.create({
+        model: CLAUDE_MODEL,
+        max_tokens: CLAUDE_MAX_TOKENS,
+        system,
+        messages: turns,
+        output_config: {
+          effort: "low",
+          format: { type: "json_schema", schema },
+        },
+      });
+    } catch (error) {
+      throw new GenerationError(claudeErrorMessage(error));
+    }
+
+    if (response.stop_reason === "refusal") {
+      throw new GenerationError("Claude declined this request. Try rephrasing it.");
+    }
+    if (response.stop_reason === "max_tokens") {
+      throw new GenerationError("Claude's response was too long. Try a smaller request.");
+    }
+    const text = response.content
+      .filter((block) => block.type === "text")
+      .map((block) => block.text)
+      .join("");
     let parsed;
     try {
-      parsed = JSON.parse(await fs.promises.readFile(outputFile, "utf8"));
+      parsed = JSON.parse(text);
     } catch {
-      throw new Error("Codex returned no valid JSON response. Please try again.");
+      throw new GenerationError("Claude returned no valid JSON response. Please try again.");
     }
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-      throw new Error("Codex returned an invalid response. Please try again.");
+      throw new GenerationError("Claude returned an invalid response. Please try again.");
     }
     return parsed;
   } finally {
-    try {
-      if (directory) await fs.promises.rm(directory, { recursive: true, force: true });
-    } finally {
-      activeCodexCalls--;
-    }
+    activeClaudeCalls--;
   }
 }
 
@@ -446,7 +450,7 @@ async function handleCreateWorkout(req, res) {
   }
 
   try {
-    const generated = await callCodex([
+    const generated = await callClaude([
       { role: "system", content: buildWorkoutPrompt() },
       {
         role: "user",
@@ -463,12 +467,12 @@ async function handleCreateWorkout(req, res) {
     });
   } catch (err) {
     console.error("Workout generation failed:", err.message);
-    sendJson(res, 502, { error: err.message });
+    sendJson(res, err.status || 502, { error: err.message });
   }
 }
 
 // Modify Workout: send the classified prompt, the current workout, the user's
-// profile and the exercise catalog to Codex Terra. The model
+// profile and the exercise catalog to Claude Haiku 5.5. The model
 // returns the full modified plan, which is written to data/workout.pending.json
 // and shown to the user for confirmation. On confirm the pending file replaces
 // data/workout.json; on reject the client re-runs this with the feedback.
@@ -535,7 +539,7 @@ async function handleModifyWorkout(req, res) {
     : userContent;
 
   try {
-    const generated = await callCodex(
+    const generated = await callClaude(
       [
         { role: "system", content: buildModifyWorkoutPrompt() },
         { role: "user", content: fullContent },
@@ -555,12 +559,12 @@ async function handleModifyWorkout(req, res) {
     });
   } catch (err) {
     console.error("Workout modification failed:", err.message);
-    sendJson(res, 502, { error: err.message });
+    sendJson(res, err.status || 502, { error: err.message });
   }
 }
 
 // Give Workout Advice: send the whole session context (all prior user and
-// assistant messages, plus the new prompt) to Codex Terra and
+// assistant messages, plus the new prompt) to Claude Haiku 5.5 and
 // return concise workout advice.
 const ADVICE_SYSTEM_PROMPT = `You are SpotMe, an AI workout coach. Give concise workout advice in reply to the user's latest message.
 
@@ -587,7 +591,7 @@ async function handleGiveWorkoutAdvice(req, res) {
   const systemContent = `${ADVICE_SYSTEM_PROMPT}\n\nUser profile:\n${JSON.stringify(user, null, 2)}`;
 
   try {
-    const generated = await callCodex(
+    const generated = await callClaude(
       [
         { role: "system", content: systemContent },
         ...history,
@@ -596,13 +600,13 @@ async function handleGiveWorkoutAdvice(req, res) {
       ADVICE_SCHEMA
     );
     if (typeof generated.reply !== "string" || !generated.reply.trim()) {
-      throw new Error("Codex returned no workout advice. Please try again.");
+      throw new GenerationError("Claude returned no workout advice. Please try again.");
     }
     const reply = generated.reply.trim();
     sendJson(res, 200, { reply, sessionId });
   } catch (err) {
     console.error("Workout advice failed:", err.message);
-    sendJson(res, 502, { error: err.message });
+    sendJson(res, err.status || 502, { error: err.message });
   }
 }
 

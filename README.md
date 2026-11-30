@@ -21,34 +21,29 @@ ait-670-project/
 ├── index.html      
 ├── styles.css      
 ├── script.js       
-├── server.js       # Node server: Jev classification + Codex Terra generation
+├── server.js       # Node server: Jev classification + Claude Haiku 5.5 generation
+├── package.json    # Anthropic SDK dependency
 └── README.md
 ```
 
 ## Usage
 
-1. Copy `.env.example` to `.env` and fill in `TYPESAFE_API_KEY` for Jev
-   classification. `TYPESAFE_API_KEY` and `TYPESAFE_MODEL` can also be supplied
-   as process environment variables; those take precedence over `.env`.
-2. Install the current [Codex CLI](https://learn.chatgpt.com/docs/non-interactive-mode)
-   (tested with 0.167.0), run `codex login`, and choose ChatGPT sign-in using your
-   subscription. Check with `codex login status`. Terra requires CLI 0.159.0 or later;
-   use a current release for the isolation flags used by this app.
-3. Run `node server.js` and open http://localhost:5173.
+1. Install Node.js 22 or later and run `npm ci` to install the Anthropic SDK.
+2. Copy `.env.example` to `.env` and fill in `TYPESAFE_API_KEY` for Jev
+   classification and `ANTHROPIC_API_KEY` for Claude generation. Both keys and
+   `TYPESAFE_MODEL` can also be supplied as process environment variables; those
+   take precedence over `.env`.
+3. Run `node server.js` (or `npm start`) and open http://localhost:5173.
 
-Generation uses `codex exec -m gpt-6.1-terra` with your saved ChatGPT login and
-consumes your Codex subscription allowance. It enforces ChatGPT authentication
-and does not fall back to API-key billing. `OPENCODE_GO_API_KEY` is no longer used.
-Set `CODEX_BIN` in `.env` if the CLI is not on the server's `PATH`, and optionally
-`CODEX_HOME` to select its authentication directory. Do not commit Codex credentials.
-
-Codex runs in a private temporary directory with user configuration, plugins,
-shell commands, browser/computer tools, app integrations, hooks and subagents
-disabled. It receives the profile, catalog and conversation through stdin, returns
-JSON using an output schema, and does not persist a Codex session. Temporary files
-are removed after each call. The app still saves its own chats in `sessions/`.
-Calls time out after 90 seconds, with at most two generations running at once;
-login, quota and CLI failures return a retryable error without CLI diagnostics.
+Workout creation, modification and advice use Claude Haiku 5.5
+(`claude-haiku-5-5`) through the official `@anthropic-ai/sdk`, billed to the
+Anthropic API key. Requests use structured outputs (a JSON schema), low effort
+and at most 16,000 output tokens. Each call is a single attempt with a 90-second
+timeout and no automatic retries, with at most two generations running at once.
+Missing configuration returns `503`; rejected keys, rate limits or exhausted
+credits, refusals, timeouts and invalid model output return `502` with a short
+message and without provider diagnostics. The Codex CLI and ChatGPT login are no
+longer used. Keep `ANTHROPIC_API_KEY` server-side and never commit it.
 
 Static serving is restricted to an explicit `PUBLIC_FILES` allowlist in
 `server.js`: the page, stylesheet, browser script, profile JSON, and workout
@@ -74,11 +69,11 @@ the authenticated HTTPS proxy in [deploy/nginx/spotme.conf](deploy/nginx/spotme.
 See [deployment instructions](deploy/README.md) for the private login, rate
 limits, and password changes. Local access on the server itself is trusted.
 
-Run the regression tests with `node --test tests/*.test.js`. They cover
-TypeSafe classification, Codex generation, conversation history, output validation,
-CLI failures, static-file restrictions and malformed request URLs/Host headers,
+Run the regression tests with `npm test` (after `npm ci`). They cover
+TypeSafe classification, Claude generation, conversation history, output validation,
+provider failures, static-file restrictions and malformed request URLs/Host headers,
 including checking that the server keeps responding after rejecting invalid input.
-They use disposable servers, a fake CLI and dummy secrets, without
+They use disposable servers, mocked provider APIs and dummy secrets, without
 reading your `.env` or calling an AI provider.
 
 With Nginx and OpenSSL installed, run all checks, including the isolated
@@ -115,8 +110,8 @@ or automatic paid retries. After setting the key on a deployment, restart the
 Node service. Keys stay server-side in `.env` or the service environment and
 must never be committed.
 
-"Create Workout" prompts generate `data/workout.json` via Codex Terra.
+"Create Workout" prompts generate `data/workout.json` via Claude Haiku 5.5.
 "Modify Workout" prompts propose a plan in `data/workout.pending.json` for
-confirmation. "Give Workout Advice" prompts get concise advice from Terra using
+confirmation. "Give Workout Advice" prompts get concise advice from Claude using
 the whole session context; once a session is classified as advice, every later
 prompt in that session stays in advice mode.
