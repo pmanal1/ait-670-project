@@ -273,21 +273,15 @@ function renderProfile(user) {
   const badges = document.createElement("div");
   badges.classList.add("profile-badges");
 
-  const experience = document.createElement("button");
-  experience.type = "button";
+  const experience = document.createElement("span");
   experience.classList.add("profile-badge");
   experience.textContent = user.experienceLevel;
-  experience.dataset.field = "experienceLevel";
-  experience.setAttribute("aria-label", `Edit experience level: ${user.experienceLevel}`);
-  experience.addEventListener("click", () => openProfileEditor("experienceLevel", user));
+  experience.appendChild(renderProfileEditButton("experienceLevel", "experience level", user));
 
-  const units = document.createElement("button");
-  units.type = "button";
+  const units = document.createElement("span");
   units.classList.add("profile-badge");
   units.textContent = metric ? "Metric (kg/cm)" : "Imperial (lb/in)";
-  units.dataset.field = "units";
-  units.setAttribute("aria-label", `Edit units: ${units.textContent}`);
-  units.addEventListener("click", () => openProfileEditor("units", user));
+  units.appendChild(renderProfileEditButton("units", "units", user));
 
   badges.append(experience, units);
   identity.append(name, badges);
@@ -304,22 +298,22 @@ function renderProfile(user) {
   ];
 
   statData.forEach(({ field, label, value }) => {
-    const stat = document.createElement("button");
-    stat.type = "button";
+    const stat = document.createElement("div");
     stat.classList.add("profile-stat");
-    stat.dataset.field = field;
-    stat.setAttribute("aria-label", `Edit ${label}: ${value}`);
-    stat.addEventListener("click", () => openProfileEditor(field, user));
+
+    const statHeading = document.createElement("div");
+    statHeading.classList.add("profile-stat-heading");
 
     const statLabel = document.createElement("span");
     statLabel.classList.add("profile-stat-label");
     statLabel.textContent = label;
+    statHeading.append(statLabel, renderProfileEditButton(field, label, user));
 
     const statValue = document.createElement("span");
     statValue.classList.add("profile-stat-value");
     statValue.textContent = value;
 
-    stat.append(statLabel, statValue);
+    stat.append(statHeading, statValue);
     stats.appendChild(stat);
   });
 
@@ -378,6 +372,18 @@ function renderProfile(user) {
 
   columns.appendChild(prefsCard);
   profileRoot.appendChild(columns);
+}
+
+function renderProfileEditButton(field, label, user) {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "profile-icon-btn profile-edit-btn";
+  button.dataset.field = field;
+  button.setAttribute("aria-label", `Edit ${label}`);
+  button.title = `Edit ${label}`;
+  button.innerHTML = '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4l10.5-10.5a2.828 2.828 0 0 0-4-4L4 16v4z"/><path d="m13.5 6.5 4 4"/></svg>';
+  button.addEventListener("click", () => openProfileEditor(field, user));
+  return button;
 }
 
 function formatMeasurement(value) {
