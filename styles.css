@@ -289,7 +289,7 @@ body {
   align-items: center;
   gap: 6px;
   padding: 4px 8px 4px 12px;
-  border: 1px solid #3f3f46;
+  border: none;
   border-radius: 999px;
   background-color: #1e1f24;
   font-size: 12px;
