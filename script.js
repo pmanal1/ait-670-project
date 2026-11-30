@@ -802,11 +802,6 @@ const SUGGESTIONS = [
     prompt: "How many sets per week should I train each muscle group?",
     icon: '<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M7 10h10" /><path d="M9 14h5" /><path d="M12.4 3a5.34 5.34 0 0 1 4.906 3.239a5.333 5.333 0 0 1 -1.195 10.6a4.26 4.26 0 0 1 -5.28 1.863l-3.831 2.298v-3.134a2.668 2.668 0 0 1 -1.795 -3.773a4.8 4.8 0 0 1 2.908 -8.933a5.33 5.33 0 0 1 4.287 -2.16" /></svg>',
   },
-  {
-    title: "Analyze Form",
-    prompt: "Here is a video of my squat. What should I fix in my form?",
-    icon: '<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M15 10l4.553 -2.276a1 1 0 0 1 1.447 .894v6.764a1 1 0 0 1 -1.447 .894l-4.553 -2.276v-4z" /><path d="M3 6m0 2a2 2 0 0 1 2 -2h8a2 2 0 0 1 2 2v8a2 2 0 0 1 -2 2h-8a2 2 0 0 1 -2 -2z" /></svg>',
-  },
 ];
 
 function createSuggestionGrid() {
@@ -975,7 +970,7 @@ async function classifyMessage(text) {
     if (!res.ok) throw new Error(data.error || "Classification failed");
     if (data.relevant === false) {
       const reply =
-        "That doesn't look like a relevant message type. I can help you create a workout, modify a workout, give workout advice, or analyze exercise form. Try asking about one of those.";
+        "That doesn't look like a relevant message type. I can help you create a workout, modify a workout, or give workout advice. Try asking about one of those.";
       renderMessage("assistant", reply);
       await save({ role: "assistant", content: reply });
       chatMessages.appendChild(createSuggestionGrid());

@@ -129,7 +129,6 @@ const CLASSIFICATION_TYPES = {
   create_workout: "Create Workout",
   modify_workout: "Modify Workout",
   give_workout_advice: "Give Workout Advice",
-  analyze_form: "Analyze Form",
 };
 
 const QUESTION_INSTRUCTIONS = {
@@ -138,9 +137,7 @@ const QUESTION_INSTRUCTIONS = {
   modify_workout:
     "The user asks to change, edit or modify an existing workout plan or exercise",
   give_workout_advice:
-    "The user asks for general workout training advice, tips or guidance",
-  analyze_form:
-    "The user asks the coach to analyze exercise form or technique, e.g. from a video",
+    "The user asks for general workout training advice, tips or guidance, including exercise technique",
 };
 
 const MIME = {

@@ -10,7 +10,6 @@ const categories = {
   create_workout: "Create Workout",
   modify_workout: "Modify Workout",
   give_workout_advice: "Give Workout Advice",
-  analyze_form: "Analyze Form",
 };
 
 function answer(choice = "create_workout", relevance = 0.99) {
@@ -102,7 +101,7 @@ async function fixture(t, replies, {
   };
 }
 
-test("direct TypeSafe classification preserves all four Coach routes", async (t) => {
+test("direct TypeSafe classification preserves all three Coach routes", async (t) => {
   for (const [type, label] of Object.entries(categories)) {
     await t.test(label, async (t) => {
       const app = await fixture(t, [{ body: answer(type) }]);
@@ -212,7 +211,7 @@ test("malformed provider answers cannot become valid classifications", async (t)
     { choice: "unexpected" }, { choice: "toString" }, { choice: ["create_workout"] },
     { choice: { toString: "create_workout" } }, { type: "noul" },
     { confidence: null }, { probabilities: {} },
-    { probabilities: { create_workout: -1, modify_workout: 0, give_workout_advice: 0, analyze_form: 0 } },
+    { probabilities: { create_workout: -1, modify_workout: 0, give_workout_advice: 0 } },
   ]) {
     const body = answer();
     Object.assign(body.answers.message_type, change);
