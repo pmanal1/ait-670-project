@@ -5,8 +5,8 @@ An AI-powered personal lifting coach that tracks your weightlifting sessions.
 ## Overview
 
 SpotMe is a workout mobile/website application designed to help users create personalized workout routines and improve their exercise techniques. The user will enter information like their height, weight, fitness goals, equipment access, and experience level to generate a workout plan.
-Alternatively, users can upload a video of themselves performing an exercise, and SpotMe will analyze their movement and provide feedback on their form.
-The overall goal of Spot Me is to provide users with accessible and personalized workout guidance without requiring a personal trainer by combining personalized workout plans and video-based form feedback.
+Users can also ask SpotMe to modify their current plan or give workout advice.
+The overall goal of Spot Me is to provide users with accessible and personalized workout guidance without requiring a personal trainer.
 
 **Course:** AIT-670
 
@@ -50,6 +50,20 @@ Static serving is restricted to an explicit `PUBLIC_FILES` allowlist in
 JSON. Add new public assets there explicitly; keep credentials, Git metadata,
 and raw session files outside that list.
 
+In Profile, use **+** beside Goals, Equipment Access, or Preferred Muscle Groups
+to add a text entry, and **−** on an entry to remove it. Changes and the workout
+reminders toggle save immediately to `data/user.json` through `PATCH /api/profile`
+and survive reloads. Entries are trimmed, limited to 120 characters, and checked
+for duplicates within their category. This remains the app's single shared profile.
+
+Workout creation and modification both read the latest saved profile for each
+request and include it in the model's input. Creation explicitly instructs the
+model to respect goals, experience, equipment access, and preferred muscles.
+Modification includes the full profile alongside the current workout and request,
+but its prompt does not explicitly repeat those preference rules. The app validates
+catalog membership and workout structure, rather than enforcing preferences after
+generation. The profile editor does not change the AI prompts or generation logic.
+
 The Node server binds only to `127.0.0.1`. Public deployments must go through
 the authenticated HTTPS proxy in [deploy/nginx/spotme.conf](deploy/nginx/spotme.conf).
 See [deployment instructions](deploy/README.md) for the private login, rate
@@ -75,7 +89,7 @@ AI credits or read/change the system Nginx configuration. Without `NGINX_BIN`,
 those integration tests are explicitly skipped.
 
 Messages sent in the Coach view are classified directly by TypeSafe Jev into
-one of: Create Workout, Modify Workout, Give Workout Advice, or Analyze Form,
+one of: Create Workout, Modify Workout, or Give Workout Advice,
 and the label is shown in the chat. One server-side request to
 `https://api.typesafe.ai/v1/systemone` asks both whether the message is relevant
 (a Noul probability, with the existing 0.5 threshold) and which category fits
