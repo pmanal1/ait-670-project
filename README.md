@@ -5,8 +5,8 @@ An AI-powered personal lifting coach that tracks your weightlifting sessions.
 ## Overview
 
 SpotMe is a workout mobile/website application designed to help users create personalized workout routines and improve their exercise techniques. The user will enter information like their height, weight, fitness goals, equipment access, and experience level to generate a workout plan.
-Alternatively, users can upload a video of themselves performing an exercise, and SpotMe will analyze their movement and provide feedback on their form.
-The overall goal of Spot Me is to provide users with accessible and personalized workout guidance without requiring a personal trainer by combining personalized workout plans and video-based form feedback.
+Users can also ask SpotMe to modify their current plan or give workout advice.
+The overall goal of Spot Me is to provide users with accessible and personalized workout guidance without requiring a personal trainer.
 
 **Course:** AIT-670
 
@@ -80,7 +80,7 @@ AI credits or read/change the system Nginx configuration. Without `NGINX_BIN`,
 those integration tests are explicitly skipped.
 
 Messages sent in the Coach view are classified directly by TypeSafe Jev into
-one of: Create Workout, Modify Workout, Give Workout Advice, or Analyze Form,
+one of: Create Workout, Modify Workout, or Give Workout Advice,
 and the label is shown in the chat. One server-side request to
 `https://api.typesafe.ai/v1/systemone` asks both whether the message is relevant
 (a Noul probability, with the existing 0.5 threshold) and which category fits
