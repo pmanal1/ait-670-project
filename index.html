@@ -73,6 +73,7 @@
     </section>
     <section id="view-profile" class="view">
       <div id="profile-root"></div>
+      <p id="profile-status" class="profile-status" role="status"></p>
     </section>
   </main>
 
@@ -84,6 +85,19 @@
       <p class="modal-content">Hello World</p>
     </div>
   </div>
+
+  <dialog id="preference-dialog" class="preference-dialog" aria-labelledby="preference-title">
+    <form id="preference-form">
+      <h2 id="preference-title">Add preference</h2>
+      <label id="preference-label" for="preference-input">Preference</label>
+      <input id="preference-input" name="preference" type="text" maxlength="120" required autocomplete="off" aria-describedby="preference-error">
+      <p id="preference-error" class="profile-error" role="alert"></p>
+      <div class="preference-actions">
+        <button type="button" id="preference-cancel">Cancel</button>
+        <button type="submit" id="preference-save">Add</button>
+      </div>
+    </form>
+  </dialog>
 
   <script src="script.js"></script>
 </body>

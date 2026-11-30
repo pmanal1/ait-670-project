@@ -55,6 +55,20 @@ Static serving is restricted to an explicit `PUBLIC_FILES` allowlist in
 JSON. Add new public assets there explicitly; keep credentials, Git metadata,
 and raw session files outside that list.
 
+In Profile, use **+** beside Goals, Equipment Access, or Preferred Muscle Groups
+to add a text entry, and **−** on an entry to remove it. Changes and the workout
+reminders toggle save immediately to `data/user.json` through `PATCH /api/profile`
+and survive reloads. Entries are trimmed, limited to 120 characters, and checked
+for duplicates within their category. This remains the app's single shared profile.
+
+Workout creation and modification both read the latest saved profile for each
+request and include it in the model's input. Creation explicitly instructs the
+model to respect goals, experience, equipment access, and preferred muscles.
+Modification includes the full profile alongside the current workout and request,
+but its prompt does not explicitly repeat those preference rules. The app validates
+catalog membership and workout structure, rather than enforcing preferences after
+generation. The profile editor does not change the AI prompts or generation logic.
+
 The Node server binds only to `127.0.0.1`. Public deployments must go through
 the authenticated HTTPS proxy in [deploy/nginx/spotme.conf](deploy/nginx/spotme.conf).
 See [deployment instructions](deploy/README.md) for the private login, rate

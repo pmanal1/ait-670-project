@@ -104,7 +104,7 @@ async function fixture(t, { mode = "success", delay = 0, shortTimeout = false } 
     app.once("message", port => { clearTimeout(timer); resolve(port); });
   });
   return {
-    directory, current, logs: () => logs,
+    directory, current, baseUrl: `http://127.0.0.1:${port}`, logs: () => logs,
     read: async file => JSON.parse(await fs.readFile(path.join(directory, file), "utf8")),
     calls: async () => {
       const raw = await fs.readFile(path.join(directory, "calls.jsonl"), "utf8").catch(() => "");
@@ -252,4 +252,93 @@ test("generation limits concurrent processes and releases slots after success", 
   assert.equal((await first).status, 200);
   assert.equal((await second).status, 200);
   assert.equal((await app.post("give-workout-advice", { text: "Fourth" })).status, 200);
+});
+
+async function updatePreference(app, body) {
+  const response = await fetch(`${app.baseUrl}/api/profile`, {
+    method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+  });
+  return { status: response.status, data: await response.json() };
+}
+
+test("profile edits persist each category, preserve other fields and allow empty lists", async t => {
+  const app = await fixture(t);
+  const original = {
+    name: "Fixture lifter", height: { cm: 175 }, weight: { kg: 75 }, experienceLevel: "Intermediate",
+    goals: ["Build muscle"],
+    preferences: { units: "metric", workoutDaysPerWeek: 4, equipmentAccess: ["Barbell"],
+      preferredMuscleGroups: ["Chest"], notifications: true },
+  };
+  await fs.writeFile(path.join(app.directory, "data/user.json"), JSON.stringify(original));
+  const additions = { goals: "Improve endurance", equipmentAccess: "Resistance bands", preferredMuscleGroups: "Shoulders" };
+  const responses = await Promise.all(Object.entries(additions).map(([category, value]) =>
+    updatePreference(app, { category, action: "add", value: `  ${value}  ` })));
+  assert.ok(responses.every(response => response.status === 200));
+  let saved = await app.read("data/user.json");
+  assert.deepEqual(saved, { ...original, goals: ["Build muscle", "Improve endurance"], preferences: {
+    ...original.preferences, equipmentAccess: ["Barbell", "Resistance bands"], preferredMuscleGroups: ["Chest", "Shoulders"],
+  } });
+  for (const [category, items] of Object.entries({ goals: saved.goals, equipmentAccess: saved.preferences.equipmentAccess,
+    preferredMuscleGroups: saved.preferences.preferredMuscleGroups })) {
+    for (const value of items) {
+      assert.equal((await updatePreference(app, { category, action: "remove", value })).status, 200);
+    }
+  }
+  assert.equal((await updatePreference(app, { category: "notifications", action: "set", value: false })).status, 200);
+  saved = await app.read("data/user.json");
+  assert.deepEqual(saved.goals, []);
+  assert.deepEqual(saved.preferences.equipmentAccess, []);
+  assert.deepEqual(saved.preferences.preferredMuscleGroups, []);
+  assert.equal(saved.preferences.notifications, false);
+  assert.equal(saved.preferences.workoutDaysPerWeek, 4);
+  const response = await fetch(`${app.baseUrl}/data/user.json`);
+  assert.equal(response.headers.get("cache-control"), "no-store");
+  assert.deepEqual(await response.json(), saved);
+  assert.equal((await updatePreference(app, { category: "goals", action: "add", value: "Start again" })).status, 200);
+  assert.deepEqual((await app.read("data/user.json")).goals, ["Start again"]);
+});
+
+test("profile rejects invalid and duplicate entries without changing the saved user", async t => {
+  const app = await fixture(t);
+  await updatePreference(app, { category: "goals", action: "add", value: "Build muscle" });
+  const original = await app.read("data/user.json");
+  const duplicate = await updatePreference(app, { category: "goals", action: "add", value: " BUILD MUSCLE " });
+  assert.equal(duplicate.status, 409);
+  for (const body of [null, {}, { category: "name", action: "add", value: "Changed" },
+    { category: "__proto__", action: "add", value: "test" },
+    { category: "goals", action: "set", value: "test" },
+    ...["", "  ", "a".repeat(121), [], 42].map(value => ({ category: "goals", action: "add", value })),
+    { category: "notifications", action: "set", value: "false" }]) {
+    assert.equal((await updatePreference(app, body)).status, 400);
+    assert.deepEqual(await app.read("data/user.json"), original);
+  }
+  const malformed = await fetch(`${app.baseUrl}/api/profile`, { method: "PATCH", body: "{bad json" });
+  assert.equal(malformed.status, 400);
+  assert.deepEqual(await app.read("data/user.json"), original);
+  await fs.mkdir(path.join(app.directory, "data/user.json.tmp"));
+  const failedSave = await updatePreference(app, { category: "goals", action: "add", value: "Unsaved" });
+  assert.equal(failedSave.status, 500);
+  assert.match(failedSave.data.error, /Could not save preferences/);
+  assert.deepEqual(await app.read("data/user.json"), original);
+});
+
+test("creation and modification receive the latest saved preferences without AI changes", async t => {
+  const app = await fixture(t);
+  await updatePreference(app, { category: "goals", action: "add", value: "Old goal" });
+  await app.post("create-workout", { text: "Create a workout" });
+  await updatePreference(app, { category: "goals", action: "remove", value: "Old goal" });
+  await updatePreference(app, { category: "goals", action: "add", value: "Improve endurance" });
+  await updatePreference(app, { category: "equipmentAccess", action: "add", value: "Resistance bands" });
+  await updatePreference(app, { category: "preferredMuscleGroups", action: "add", value: "Shoulders" });
+  const updated = await app.read("data/user.json");
+  assert.equal((await app.post("create-workout", { text: "Create another workout" })).status, 200);
+  assert.equal((await app.post("modify-workout", { text: "Modify my workout" })).status, 200);
+  const calls = await app.calls();
+  assert.match(calls[0].input, /Old goal/);
+  for (const call of calls.slice(1)) {
+    const messages = JSON.parse(call.input.slice(call.input.indexOf("\n\n") + 2));
+    const profile = JSON.parse(messages[1].content.split("User profile:\n")[1].split("\n\nExercise catalog")[0]);
+    assert.deepEqual(profile, updated);
+    assert.doesNotMatch(call.input, /Old goal/);
+  }
 });
