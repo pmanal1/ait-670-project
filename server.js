@@ -735,6 +735,54 @@ function renameSessionLocked(res, sessionId, { title }) {
   sendJson(res, 200, { ok: true });
 }
 
+// Update one preference at a time against the latest profile. The synchronous
+// read/rename below prevents concurrent edits from replacing each other's lists.
+async function handleProfileUpdate(req, res) {
+  let body;
+  try {
+    body = await readBody(req);
+  } catch {
+    return sendJson(res, 400, { error: "Invalid JSON" });
+  }
+  const { category, action, value } = body || {};
+  const categories = ["goals", "equipmentAccess", "preferredMuscleGroups"];
+  const notification = category === "notifications" && action === "set" && typeof value === "boolean";
+  if (!notification && (!categories.includes(category) || !["add", "remove"].includes(action))) {
+    return sendJson(res, 400, { error: "Invalid preference category or action" });
+  }
+  if (!notification && (typeof value !== "string" || !value.trim() || value.trim().length > 120)) {
+    return sendJson(res, 400, { error: "Enter a preference between 1 and 120 characters" });
+  }
+  const user = readJsonFile("data/user.json");
+  if (!user) return sendJson(res, 500, { error: "Profile is unavailable" });
+  user.preferences ||= {};
+  if (notification) {
+    user.preferences.notifications = value;
+  } else {
+    const target = category === "goals" ? user : user.preferences;
+    const items = target[category] || [];
+    const entry = value.trim();
+    if (action === "add") {
+      if (items.some(item => item.toLowerCase() === entry.toLowerCase())) {
+        return sendJson(res, 409, { error: "That preference already exists" });
+      }
+      target[category] = [...items, entry];
+    } else {
+      target[category] = items.filter(item => item !== entry);
+    }
+  }
+  const file = path.join(__dirname, "data/user.json");
+  const temporary = `${file}.tmp`;
+  try {
+    fs.writeFileSync(temporary, JSON.stringify(user, null, 2) + "\n");
+    fs.renameSync(temporary, file);
+  } catch {
+    try { fs.unlinkSync(temporary); } catch { /* The temporary file may not exist. */ }
+    return sendJson(res, 500, { error: "Could not save preferences. Try again." });
+  }
+  sendJson(res, 200, { user });
+}
+
 // Only these files are public. Never resolve arbitrary request paths against
 // the project directory, which also contains API keys, Git metadata and chats.
 const PUBLIC_FILES = new Map([
@@ -753,6 +801,7 @@ function serveStatic(req, res, pathname) {
     res.writeHead(404, { "Content-Type": "text/plain" });
     return res.end("Not found");
   }
+  if (pathname === "/data/user.json") res.setHeader("Cache-Control", "no-store");
   res.writeHead(200, { "Content-Type": MIME[path.extname(filePath)] || "application/octet-stream" });
   fs.createReadStream(filePath).pipe(res);
 }
@@ -802,6 +851,7 @@ const server = http.createServer(async (req, res) => {
       }
       return await aiHandler(req, res);
     }
+    if (req.method === "PATCH" && pathname === "/api/profile") return await handleProfileUpdate(req, res);
     if (req.method === "POST" && pathname === "/api/confirm-workout") return handleConfirmWorkout(res);
     if (req.method === "DELETE" && pathname === "/api/confirm-workout") return handleDiscardWorkout(res);
     if (req.method === "GET" && pathname === "/api/pending-workout") return handleGetPendingWorkout(res);

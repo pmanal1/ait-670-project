@@ -223,7 +223,7 @@ function switchToWorkoutView() {
 const profileRoot = document.getElementById("profile-root");
 
 function loadProfile() {
-  fetch("data/user.json")
+  fetch("data/user.json", { cache: "no-store" })
     .then((res) => {
       if (!res.ok) throw new Error(`Failed to load profile (${res.status})`);
       return res.json();
@@ -322,30 +322,16 @@ function renderProfile(user) {
   const columns = document.createElement("div");
   columns.classList.add("profile-columns");
 
-  columns.appendChild(
-    renderProfileCard("Goals", user.goals || [], (goal) => goal)
-  );
-
-  const preferencesList = [];
-  if (user.preferences?.equipmentAccess) {
-    preferencesList.push({
-      title: "Equipment Access",
-      items: user.preferences.equipmentAccess,
-    });
-  }
-  if (user.preferences?.preferredMuscleGroups) {
-    preferencesList.push({
-      title: "Preferred Muscle Groups",
-      items: user.preferences.preferredMuscleGroups,
-    });
-  }
+  columns.appendChild(renderProfileCard("Goals", user.goals || [], "goals"));
 
   const prefsCard = document.createElement("div");
   prefsCard.classList.add("profile-card");
-
-  preferencesList.forEach(({ title, items }) => {
-    prefsCard.appendChild(renderProfileSectionTitle(title));
-    prefsCard.appendChild(renderChipList(items));
+  [
+    { title: "Equipment Access", category: "equipmentAccess" },
+    { title: "Preferred Muscle Groups", category: "preferredMuscleGroups" },
+  ].forEach(({ title, category }) => {
+    prefsCard.appendChild(renderProfileSectionTitle(title, category));
+    prefsCard.appendChild(renderChipList(user.preferences?.[category] || [], category));
   });
 
   if (user.preferences?.notifications !== undefined) {
@@ -361,6 +347,7 @@ function renderProfile(user) {
     toggle.type = "button";
     toggle.classList.add("profile-toggle");
     toggle.setAttribute("role", "switch");
+    toggle.setAttribute("aria-label", "Workout reminders");
     toggle.setAttribute(
       "aria-checked",
       String(Boolean(user.preferences.notifications))
@@ -370,10 +357,13 @@ function renderProfile(user) {
     knob.classList.add("profile-toggle-knob");
     toggle.appendChild(knob);
 
-    toggle.addEventListener("click", () => {
-      user.preferences.notifications = !user.preferences.notifications;
-      toggle.classList.toggle("profile-toggle-on", user.preferences.notifications);
-      toggle.setAttribute("aria-checked", String(user.preferences.notifications));
+    toggle.addEventListener("click", async () => {
+      try {
+        await saveProfilePreference("notifications", "set", !user.preferences.notifications);
+        profileRoot.querySelector('[role="switch"]').focus();
+      } catch (err) {
+        showProfileStatus(err.message, true);
+      }
     });
 
     toggleRow.append(toggleText, toggle);
@@ -384,32 +374,138 @@ function renderProfile(user) {
   profileRoot.appendChild(columns);
 }
 
-function renderProfileCard(title, items, format) {
+const profileStatus = document.getElementById("profile-status");
+const preferenceDialog = document.getElementById("preference-dialog");
+const preferenceForm = document.getElementById("preference-form");
+const preferenceInput = document.getElementById("preference-input");
+const preferenceError = document.getElementById("preference-error");
+const preferenceCancel = document.getElementById("preference-cancel");
+let preferenceCategory = null;
+let profileSaving = false;
+
+function showProfileStatus(message, error = false) {
+  profileStatus.textContent = message;
+  profileStatus.classList.toggle("profile-error", error);
+}
+
+async function saveProfilePreference(category, action, value) {
+  if (profileSaving) throw new Error("Please wait for your preference to save.");
+  profileSaving = true;
+  profileRoot.querySelectorAll("button").forEach(button => { button.disabled = true; });
+  showProfileStatus("Saving…");
+  try {
+    const response = await fetch("/api/profile", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ category, action, value }),
+    });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || "Could not save preferences. Try again.");
+    renderProfile(data.user);
+    showProfileStatus("Preferences saved.");
+  } catch (err) {
+    showProfileStatus(err.message, true);
+    throw err;
+  } finally {
+    profileSaving = false;
+    profileRoot.querySelectorAll("button").forEach(button => { button.disabled = false; });
+  }
+}
+
+function renderProfileCard(title, items, category) {
   const card = document.createElement("div");
   card.classList.add("profile-card");
-  card.appendChild(renderProfileSectionTitle(title));
-  card.appendChild(renderChipList(items.map(format)));
+  card.appendChild(renderProfileSectionTitle(title, category));
+  card.appendChild(renderChipList(items, category));
   return card;
 }
 
-function renderProfileSectionTitle(title) {
+function renderProfileSectionTitle(title, category) {
   const heading = document.createElement("h2");
   heading.classList.add("profile-section-title");
   heading.textContent = title;
+  if (category) {
+    const add = document.createElement("button");
+    add.type = "button";
+    add.className = "profile-icon-btn";
+    add.textContent = "+";
+    add.dataset.category = category;
+    add.setAttribute("aria-label", `Add to ${title}`);
+    add.addEventListener("click", () => {
+      preferenceCategory = category;
+      preferenceForm.reset();
+      preferenceError.textContent = "";
+      document.getElementById("preference-title").textContent = `Add to ${title}`;
+      document.getElementById("preference-label").textContent = title === "Goals" ? "Goal" : "Preference";
+      preferenceInput.placeholder = {
+        goals: "e.g. Improve endurance",
+        equipmentAccess: "e.g. Resistance bands",
+        preferredMuscleGroups: "e.g. Shoulders",
+      }[category];
+      preferenceDialog.showModal();
+      preferenceInput.focus();
+    });
+    heading.appendChild(add);
+  }
   return heading;
 }
 
-function renderChipList(items) {
+function renderChipList(items, category) {
   const list = document.createElement("div");
   list.classList.add("profile-chip-list");
+  if (!items.length) {
+    const empty = document.createElement("p");
+    empty.className = "profile-empty";
+    empty.textContent = "No entries yet. Add one with +.";
+    list.appendChild(empty);
+  }
   items.forEach((item) => {
     const chip = document.createElement("span");
     chip.classList.add("profile-chip");
     chip.textContent = item;
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.className = "profile-icon-btn profile-remove-btn";
+    remove.textContent = "−";
+    remove.setAttribute("aria-label", `Remove ${item}`);
+    remove.addEventListener("click", async () => {
+      try {
+        await saveProfilePreference(category, "remove", item);
+        profileRoot.querySelector(`[data-category="${category}"]`).focus();
+      } catch (err) {
+        showProfileStatus(err.message, true);
+      }
+    });
+    chip.appendChild(remove);
     list.appendChild(chip);
   });
   return list;
 }
+
+preferenceCancel.addEventListener("click", () => preferenceDialog.close());
+preferenceDialog.addEventListener("cancel", event => {
+  if (profileSaving) event.preventDefault();
+});
+preferenceDialog.addEventListener("close", () => {
+  profileRoot.querySelector(`[data-category="${preferenceCategory}"]`)?.focus();
+});
+preferenceForm.addEventListener("submit", async event => {
+  event.preventDefault();
+  preferenceError.textContent = "";
+  const save = document.getElementById("preference-save");
+  save.disabled = true;
+  preferenceCancel.disabled = true;
+  try {
+    await saveProfilePreference(preferenceCategory, "add", preferenceInput.value);
+    preferenceDialog.close();
+  } catch (err) {
+    preferenceError.textContent = err.message;
+    preferenceInput.focus();
+  } finally {
+    save.disabled = false;
+    preferenceCancel.disabled = false;
+  }
+});
 
 const modalOverlay = document.getElementById("modal-overlay");
 const modalCloseBtn = document.getElementById("modal-close-btn");
