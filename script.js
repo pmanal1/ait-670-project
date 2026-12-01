@@ -609,9 +609,13 @@ chatForm.addEventListener("submit", (e) => {
   sendMessage();
 });
 
-newSessionBtn.addEventListener("click", startNewSession);
+newSessionBtn.addEventListener("click", () => {
+  startNewSession();
+  activateView("coach");
+});
 
 function startNewSession() {
+  sessionLoadToken++; // cancel any session still loading
   currentSession = null;
   renderSessionList();
   clearChatMessages();
@@ -781,29 +785,36 @@ function startRename(session, item) {
   });
 }
 
+let sessionLoadToken = 0;
+
 async function switchSession(id) {
-  if (currentSession?.id === id) return;
+  if (currentSession?.id === id) {
+    // Already loaded: just bring the Coach view (and its transcript) back.
+    activateView("coach");
+    return;
+  }
+  const token = ++sessionLoadToken;
   try {
     const res = await fetch(`${SESSIONS_API_URL}/${id}`);
     if (!res.ok) throw new Error(`Failed to load session (${res.status})`);
-    currentSession = await res.json();
+    const session = await res.json();
+    if (token !== sessionLoadToken) return; // a newer click won
+    currentSession = session;
     renderSessionList();
-    renderSession(currentSession);
     activateView("coach");
+    await renderSession(session);
   } catch {
     // keep the current view if loading fails
   }
 }
 
 async function renderSession(session) {
+  const token = ++sessionLoadToken;
+  const pendingData = await fetchPendingWorkout();
+  if (token !== sessionLoadToken || currentSession !== session) return;
   chatMessages.innerHTML = "";
   chatMessages.appendChild(chatEmptyState);
-  if (session.messages.length) {
-    chatEmptyState.style.display = "none";
-  } else {
-    chatEmptyState.style.display = "";
-  }
-  const pendingData = await fetchPendingWorkout();
+  chatEmptyState.style.display = session.messages.length ? "none" : "";
   const feedbackAfter = new Set();
   let lastProposalIndex = null;
   session.messages.forEach((message, index) => {
