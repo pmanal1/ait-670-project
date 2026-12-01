@@ -38,17 +38,6 @@ sidebarItems.forEach((item) => {
     views.forEach((v) => v.classList.toggle("active", v.id === `view-${view}`));
 
     if (view === "coach" && !currentSession) clearChatMessages();
-
-    if (
-      view === "coach" &&
-      chatEmptyState.style.display === "none" &&
-      ![...chatMessages.querySelectorAll(".chat-suggestion-grid")].some(
-        (grid) => !chatEmptyState.contains(grid)
-      )
-    ) {
-      chatMessages.appendChild(createSuggestionGrid());
-      chatMessages.scrollTop = chatMessages.scrollHeight;
-    }
   });
 });
 
